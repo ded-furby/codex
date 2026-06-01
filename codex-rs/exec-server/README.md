@@ -111,7 +111,7 @@ Each connection follows this sequence:
 1. Send `initialize`.
 2. Wait for the `initialize` response.
 3. Send `initialized`.
-4. Call process or filesystem RPCs.
+4. Call process, filesystem, or HTTP RPCs.
 
 If the server receives any notification other than `initialized`, it replies
 with an error using request id `-1`.
@@ -287,6 +287,72 @@ If the process is already unknown or already removed, the server responds with:
 
 ## Notifications
 
+### `http/request`
+
+Performs one outbound `http://` or `https://` request from the exec-server
+host.
+
+Request params:
+
+```json
+{
+  "method": "GET",
+  "url": "https://example.com/stream",
+  "headers": [
+    {
+      "name": "accept",
+      "value": "text/event-stream"
+    }
+  ],
+  "bodyBase64": null,
+  "timeoutMs": 5000,
+  "requestId": "http-1",
+  "streamResponse": true
+}
+```
+
+Field definitions:
+
+- `method`: HTTP method string such as `"GET"` or `"POST"`.
+- `url`: absolute `http://` or `https://` URL.
+- `headers`: ordered request headers. Repeated header names are preserved.
+- `bodyBase64`: optional base64-encoded request body bytes.
+- `timeoutMs`: optional request timeout in milliseconds. Omit or set `null` to
+  disable the timeout.
+- `requestId`: caller-chosen id used to correlate streamed
+  `http/request/bodyDelta` notifications. It must remain unique on the
+  connection until the terminal body delta arrives.
+- `streamResponse`: when `true`, the server returns response headers
+  immediately and streams the body through `http/request/bodyDelta`
+  notifications.
+
+Response:
+
+```json
+{
+  "status": 200,
+  "headers": [
+    {
+      "name": "content-type",
+      "value": "text/event-stream"
+    }
+  ],
+  "bodyBase64": ""
+}
+```
+
+Behavior notes:
+
+- The response always includes the numeric HTTP `status` and ordered response
+  `headers`.
+- When `streamResponse` is `false`, `bodyBase64` contains the full buffered
+  response body.
+- When `streamResponse` is `true`, `bodyBase64` is empty and the response body
+  arrives through `http/request/bodyDelta` notifications.
+- Invalid methods, invalid URLs, unsupported URL schemes, duplicate active
+  `requestId` values, timeout failures, and transport failures are returned as
+  JSON-RPC errors.
+
 ### `process/output`
 
 Streaming output chunk from a running process.
@@ -308,6 +374,32 @@ Fields:
 - `seq`: per-process output sequence number
 - `stream`: `"stdout"`, `"stderr"`, or `"pty"`
 - `chunk`: base64-encoded output bytes
+
+### `http/request/bodyDelta`
+
+Ordered response-body notification emitted for streamed `http/request` calls.
+
+Params:
+
+```json
+{
+  "requestId": "http-1",
+  "seq": 1,
+  "deltaBase64": "aGVsbG8g",
+  "done": false,
+  "error": null
+}
+```
+
+Fields:
+
+- `requestId`: request identifier from the corresponding `http/request`.
+- `seq`: one-based response-body frame sequence number.
+- `deltaBase64`: base64-encoded body bytes for this frame.
+- `done`: `true` on the terminal notification. No later deltas are sent for
+  that request.
+- `error`: terminal stream error string, only set on the final notification
+  when streaming fails.
 
 ### `process/exited`
 
