@@ -2719,6 +2719,57 @@ async fn default_permissions_read_only_keeps_add_dir_read_only() -> std::io::Res
 }
 
 #[tokio::test]
+async fn sandbox_mode_takes_precedence_over_default_permissions() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    let cwd = TempDir::new()?;
+
+    let sandbox_write_with_legacy_default = Config::load_from_base_config_with_overrides(
+        ConfigToml {
+            sandbox_mode: Some(SandboxMode::WorkspaceWrite),
+            default_permissions: Some(BUILT_IN_PERMISSION_PROFILE_READ_ONLY.to_string()),
+            ..Default::default()
+        },
+        ConfigOverrides {
+            cwd: Some(cwd.path().to_path_buf()),
+            ..Default::default()
+        },
+        codex_home.abs(),
+    )
+    .await?;
+    assert!(
+        sandbox_write_with_legacy_default
+            .permissions
+            .file_system_sandbox_policy()
+            .can_write_path_with_cwd(&cwd.path().join("probe.txt"), cwd.path()),
+        "expected workspace-write precedence to allow writes when `sandbox_mode` is set"
+    );
+
+    let sandbox_read_only_with_profile_default = Config::load_from_base_config_with_overrides(
+        ConfigToml {
+            sandbox_mode: Some(SandboxMode::ReadOnly),
+            default_permissions: Some(BUILT_IN_PERMISSION_PROFILE_WORKSPACE.to_string()),
+            ..Default::default()
+        },
+        ConfigOverrides {
+            cwd: Some(cwd.path().to_path_buf()),
+            ..Default::default()
+        },
+        codex_home.abs(),
+    )
+    .await?;
+    assert!(
+        sandbox_read_only_with_profile_default
+            .permissions
+            .file_system_sandbox_policy()
+            .can_write_path_with_cwd(&cwd.path().join("probe.txt"), cwd.path())
+            == false,
+        "expected read-only precedence to block writes when `sandbox_mode` is set"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn workspace_profile_applies_rules_to_runtime_and_profile_workspace_roots()
 -> std::io::Result<()> {
     let temp_dir = TempDir::new()?;

@@ -2485,7 +2485,8 @@ fn resolve_permission_config_syntax(
         return Some(PermissionConfigSyntax::Profiles);
     }
 
-    let mut selection = None;
+    let mut has_legacy_sandbox_mode = false;
+    let mut has_default_permissions = false;
     for layer in config_layer_stack.get_layers(
         ConfigLayerStackOrdering::LowestPrecedenceFirst,
         /*include_disabled*/ false,
@@ -2494,23 +2495,21 @@ fn resolve_permission_config_syntax(
             continue;
         };
 
-        if layer_selection.sandbox_mode.is_some() {
-            selection = Some(PermissionConfigSyntax::Legacy);
-        }
-        if layer_selection.default_permissions.is_some() {
-            selection = Some(PermissionConfigSyntax::Profiles);
-        }
+        has_legacy_sandbox_mode |= layer_selection.sandbox_mode.is_some();
+        has_default_permissions |= layer_selection.default_permissions.is_some();
     }
 
-    selection.or_else(|| {
-        if cfg.default_permissions.is_some() {
-            Some(PermissionConfigSyntax::Profiles)
-        } else if cfg.sandbox_mode.is_some() {
-            Some(PermissionConfigSyntax::Legacy)
-        } else {
-            None
-        }
-    })
+    if has_legacy_sandbox_mode {
+        Some(PermissionConfigSyntax::Legacy)
+    } else if has_default_permissions {
+        Some(PermissionConfigSyntax::Profiles)
+    } else if cfg.sandbox_mode.is_some() {
+        Some(PermissionConfigSyntax::Legacy)
+    } else if cfg.default_permissions.is_some() {
+        Some(PermissionConfigSyntax::Profiles)
+    } else {
+        None
+    }
 }
 
 fn apply_managed_filesystem_constraints(
